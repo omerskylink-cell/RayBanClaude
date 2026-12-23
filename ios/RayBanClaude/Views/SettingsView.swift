@@ -372,6 +372,13 @@ struct SettingsView: View {
             Toggle("Say \"stop\" to interrupt (experimental)", isOn: $viewModel.config.voiceInterrupt)
             Toggle("Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
             Toggle("Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
+            Toggle("Always look (photo with every question)", isOn: $viewModel.config.alwaysLook)
+            Toggle("Watch mode - live view (uses Claude limits)", isOn: Binding(
+                get: { viewModel.watchActive },
+                set: { viewModel.setWatchMode($0) }))
+            Picker("Watch every", selection: $viewModel.config.watchInterval) {
+                ForEach([5.0, 10.0, 20.0, 30.0], id: \.self) { Text("\(Int($0)) s").tag($0) }
+            }
 
             if viewModel.config.connectionMode != .channel {
                 LabeledContent("ElevenLabs key") {

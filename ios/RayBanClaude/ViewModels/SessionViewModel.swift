@@ -197,7 +197,7 @@ final class SessionViewModel: ObservableObject {
                 guard let self else { return }
                 self.currentTranscription = text
                 // Wake the camera while the question is still being spoken ("What does it say on the …") – saves waiting time
-                if self.speechManager.listenMode == .command, VisionIntent.needsImage(text) {
+                if self.speechManager.listenMode == .command, self.config.alwaysLook || VisionIntent.needsImage(text) {
                     self.activeSource.prepareCapture()
                 }
             }
@@ -529,6 +529,72 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Always look & Watch mode
+
+    /// Watch mode: sends a view from the glasses every few seconds (experimental, uses Claude limits)
+    @Published private(set) var watchActive = false
+    private var watchTask: Task<Void, Never>?
+
+    func setWatchMode(_ on: Bool) {
+        guard on != watchActive else { return }
+        if on {
+            guard route == .pc, config.connectionMode == .channel else {
+                notice = "Watch mode needs the PC connection"
+                return
+            }
+            watchActive = true
+            activeSource.prepareCapture()
+            watchTask = Task { [weak self] in await self?.watchLoop() }
+        } else {
+            watchActive = false
+            watchTask?.cancel()
+            watchTask = nil
+        }
+    }
+
+    private func watchLoop() async {
+        while !Task.isCancelled, watchActive {
+            let seconds = max(3, config.watchInterval)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !Task.isCancelled, watchActive else { return }
+            guard route == .pc, config.connectionMode == .channel else { setWatchMode(false); return }
+            // Never interrupt: skip while Claude is thinking or talking, or the user is speaking
+            guard !isProcessing, !speechManager.isSpeaking, speechManager.listenMode != .command else { continue }
+            guard let frame = await activeSource.capturePhoto() else { continue }
+            lastPhoto = (frame, Date())
+            try? await bridge.send(.init(id: "watch-\(UUID().uuidString.prefix(8))",
+                                         text: Self.watchPrompt,
+                                         source: activeFrameSource, mode: modeManager.activeMode, image: frame))
+        }
+    }
+
+    private static let watchPrompt = "[Watch mode] Automatic view from the glasses (no question). Reply ONLY if something important, dangerous, changed or clearly useful for what the user is doing, in one short sentence. Otherwise do not call reply at all."
+
+    /// Voice commands handled right on the phone (no Claude call): always look on/off, watch mode on/off
+    private func handleLocalCommand(_ text: String) -> Bool {
+        let words = text.lowercased()
+            .folding(options: .diacriticInsensitive, locale: .current)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+        guard !words.isEmpty, words.count <= 7 else { return false }
+        let joined = words.joined(separator: " ")
+        let off = words.contains { ["off", "stop", "end", "disable", "band"].contains($0) }
+        if joined.contains("always look") {
+            config.alwaysLook = !off
+            speak(off ? "Yes Boss! Always look is off." : "Yes Boss! Always look is on. I will look with every question.", audioPath: nil)
+            return true
+        }
+        if joined.contains("watch mode") || joined.contains("live mode") || joined.contains("start watching") || joined.contains("stop watching") {
+            let wantOn = !off
+            setWatchMode(wantOn)
+            let worked = watchActive == wantOn
+            speak(worked ? (wantOn ? "Yes Boss! Watch mode on." : "Yes Boss! Watch mode off.")
+                         : "Yes Boss! Watch mode needs the PC connection.", audioPath: nil)
+            return true
+        }
+        return false
+    }
+
     /// Day-6 reminder for the weekly Sideloadly refresh
     func scheduleRefreshReminder() async {
         await phoneActions.scheduleRefreshReminder()
@@ -587,6 +653,7 @@ final class SessionViewModel: ObservableObject {
             goIdle()
             return
         }
+        if handleLocalCommand(text) { return }
         guard !isProcessing else {
             notice = "Claude is still answering – wait a moment"
             goIdle()
@@ -608,7 +675,7 @@ final class SessionViewModel: ObservableObject {
         errorMessage = nil
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Claude"
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
-        let image = VisionIntent.needsImage(text) ? await photoForQuestion() : nil
+        let image = (config.alwaysLook || VisionIntent.needsImage(text)) ? await photoForQuestion() : nil
 
         if currentRoute == .direct {
             await sendDirect(text: text, image: image)
