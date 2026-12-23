@@ -40,6 +40,8 @@ struct ClaudeConfig: Codable, Equatable {
     var wakeWordEnabled: Bool = true
     /// Your own extra wake words, comma separated (e.g. "Hey Jarvis, Computer")
     var customWakeWords: String = ""
+    /// iPhone voice chosen in Settings (empty = best installed voice for the language)
+    var voiceIdentifier: String = ""
     /// No PC: model for the direct Claude API
     var directModel: String = DirectClaudeClient.defaultModel
     /// PC unreachable → automatically ask directly (only with an API key)
@@ -67,7 +69,7 @@ struct ClaudeConfig: Codable, Equatable {
     static let defaultPort = 18790
     static let supportedLanguages: [(code: String, name: String)] = [
         ("de-DE", "Deutsch"), ("de-AT", "Deutsch (Österreich)"), ("de-CH", "Deutsch (Schweiz)"),
-        ("en-US", "English (US)"), ("en-GB", "English (UK)"), ("fr-FR", "French"),
+        ("en-US", "English (US)"), ("en-GB", "English (UK)"), ("en-IN", "English (India)"), ("fr-FR", "French"),
         ("es-MX", "Spanish (Mexico)"), ("es-US", "Spanish (US)"), ("es-ES", "Spanish (Spain)"),("it-IT", "Italian"), ("tr-TR", "Turkish"), ("pl-PL", "Polish"), ("hi-IN", "Hindi"), ("ur-PK", "Urdu"), ("ur-IN", "Urdu (India)"),
     ]
 
@@ -80,7 +82,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
-        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled, customWakeWords
+        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled, customWakeWords, voiceIdentifier
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures
     }
@@ -168,6 +170,7 @@ extension ClaudeConfig {
         autoListen = try c.decodeIfPresent(Bool.self, forKey: .autoListen) ?? defaults.autoListen
         wakeWordEnabled = try c.decodeIfPresent(Bool.self, forKey: .wakeWordEnabled) ?? defaults.wakeWordEnabled
         customWakeWords = try c.decodeIfPresent(String.self, forKey: .customWakeWords) ?? defaults.customWakeWords
+        voiceIdentifier = try c.decodeIfPresent(String.self, forKey: .voiceIdentifier) ?? defaults.voiceIdentifier
         directModel = try c.decodeIfPresent(String.self, forKey: .directModel) ?? defaults.directModel
         directFallback = try c.decodeIfPresent(Bool.self, forKey: .directFallback) ?? defaults.directFallback
         webSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .webSearchEnabled) ?? defaults.webSearchEnabled

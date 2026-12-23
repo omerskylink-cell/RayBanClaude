@@ -142,6 +142,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private let sink = RecognitionSink()
     private var tapInstalled = false
     private var languageCode: String = ClaudeConfig.defaultLanguage
+    /// Voice picked in Settings (empty = automatic)
+    var voiceIdentifier: String = ""
 
     private var elevenLabsClient: ElevenLabsTTSClient?
     private var elevenLabsVoiceId: String = ElevenLabsVoice.allVoices[0].id
@@ -479,7 +481,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private func speakWithApple(_ text: String) {
         try? AudioSessionManager.shared.configureForVoiceChat()
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = Self.bestVoice(for: languageCode)
+        utterance.voice = (voiceIdentifier.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: voiceIdentifier))
+            ?? Self.bestVoice(for: languageCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         appleSynthesizer.speak(utterance)
     }

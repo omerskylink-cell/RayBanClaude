@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 struct SettingsView: View {
     @ObservedObject var viewModel: SessionViewModel
@@ -325,10 +326,34 @@ struct SettingsView: View {
 
     // MARK: - Language
 
+    /// iPhone voices for the selected language (all accents of that language), best quality first
+    private var installedVoices: [AVSpeechSynthesisVoice] {
+        let prefix = String(viewModel.config.speechLanguage.prefix(2))
+        return AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix(prefix) }
+            .sorted { ($0.quality.rawValue, $0.name) > ($1.quality.rawValue, $1.name) }
+    }
+
+    private func voiceLabel(_ voice: AVSpeechSynthesisVoice) -> String {
+        let quality: String
+        switch voice.quality {
+        case .premium: quality = " ★★"
+        case .enhanced: quality = " ★"
+        default: quality = ""
+        }
+        return "\(voice.name)\(quality) (\(voice.language))"
+    }
+
     private var voiceSection: some View {
         Section {
             Picker("Language", selection: $viewModel.config.speechLanguage) {
                 ForEach(ClaudeConfig.supportedLanguages, id: \.code) { Text($0.name).tag($0.code) }
+            }
+            Picker("iPhone voice", selection: $viewModel.config.voiceIdentifier) {
+                Text("Automatic (best installed)").tag("")
+                ForEach(installedVoices, id: \.identifier) { voice in
+                    Text(voiceLabel(voice)).tag(voice.identifier)
+                }
             }
             VStack(alignment: .leading) {
                 LabeledContent("Send after speech pause", value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
