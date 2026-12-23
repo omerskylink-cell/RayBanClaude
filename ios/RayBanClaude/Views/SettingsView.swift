@@ -349,6 +349,7 @@ struct SettingsView: View {
             Picker("Language", selection: $viewModel.config.speechLanguage) {
                 ForEach(ClaudeConfig.supportedLanguages, id: \.code) { Text($0.name).tag($0.code) }
             }
+            Toggle("Private on-device speech (off if it doesn't hear you)", isOn: $viewModel.config.onDeviceSpeech)
             Picker("iPhone voice", selection: $viewModel.config.voiceIdentifier) {
                 Text("Automatic (best installed)").tag("")
                 ForEach(installedVoices, id: \.identifier) { voice in

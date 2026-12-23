@@ -146,6 +146,7 @@ final class SessionViewModel: ObservableObject {
         WakeWord.setCustom(config.customWakeWords)
         speechManager.voiceIdentifier = config.voiceIdentifier
         speechManager.bargeInEnabled = config.voiceInterrupt
+        speechManager.preferOnDevice = config.onDeviceSpeech
         phoneActions.memory = config.memoryEnabled ? memory : nil
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)

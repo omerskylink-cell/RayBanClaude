@@ -136,6 +136,8 @@ final class SpeechManager: NSObject, ObservableObject {
     var wakeWordEnabled = false
     /// Experimental barge-in: listen for "stop" while speaking
     var bargeInEnabled = false
+    /// Use private on-device recognition (if supported); off = Apple's online recognition
+    var preferOnDevice = false
     /// "Stop" (or wake word) heard while speaking - speech was cut off
     var onBargeIn: (() -> Void)?
 
@@ -238,7 +240,7 @@ final class SpeechManager: NSObject, ObservableObject {
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.contextualStrings = WakeWord.contextualStrings
-        if recognizer.supportsOnDeviceRecognition {
+        if preferOnDevice && recognizer.supportsOnDeviceRecognition {
             request.requiresOnDeviceRecognition = true // Privacy: speech does not leave the iPhone
         }
         recognitionRequest = request

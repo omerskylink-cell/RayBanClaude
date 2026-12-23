@@ -48,6 +48,8 @@ struct ClaudeConfig: Codable, Equatable {
     var alwaysLook: Bool = false
     /// Watch mode: seconds between automatic views from the glasses
     var watchInterval: Double = 10
+    /// Private on-device speech recognition (off = Apple's online recognition, like dictation in Notes)
+    var onDeviceSpeech: Bool = false
     /// Your own voice phrases (comma separated) to switch the modes, e.g. "watch live, live feed"
     var lookOnPhrases: String = ""
     var lookOffPhrases: String = ""
@@ -93,7 +95,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
-        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled, customWakeWords, voiceIdentifier, voiceInterrupt, alwaysLook, watchInterval, lookOnPhrases, lookOffPhrases, watchOnPhrases, watchOffPhrases
+        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled, customWakeWords, voiceIdentifier, voiceInterrupt, alwaysLook, watchInterval, onDeviceSpeech, lookOnPhrases, lookOffPhrases, watchOnPhrases, watchOffPhrases
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures
     }
@@ -185,6 +187,7 @@ extension ClaudeConfig {
         voiceInterrupt = try c.decodeIfPresent(Bool.self, forKey: .voiceInterrupt) ?? defaults.voiceInterrupt
         alwaysLook = try c.decodeIfPresent(Bool.self, forKey: .alwaysLook) ?? defaults.alwaysLook
         watchInterval = try c.decodeIfPresent(Double.self, forKey: .watchInterval) ?? defaults.watchInterval
+        onDeviceSpeech = try c.decodeIfPresent(Bool.self, forKey: .onDeviceSpeech) ?? defaults.onDeviceSpeech
         lookOnPhrases = try c.decodeIfPresent(String.self, forKey: .lookOnPhrases) ?? defaults.lookOnPhrases
         lookOffPhrases = try c.decodeIfPresent(String.self, forKey: .lookOffPhrases) ?? defaults.lookOffPhrases
         watchOnPhrases = try c.decodeIfPresent(String.self, forKey: .watchOnPhrases) ?? defaults.watchOnPhrases
