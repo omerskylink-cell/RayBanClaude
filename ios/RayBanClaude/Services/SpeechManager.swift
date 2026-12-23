@@ -508,7 +508,7 @@ final class SpeechManager: NSObject, ObservableObject {
         text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byWords) { substring, _, _, _ in
             if let substring { words.append(WakeWord.normalize(substring)) }
         }
-        return words.suffix(3).contains { stopWords.contains() }
+        return words.suffix(3).contains { stopWords.contains($0) }
     }
 
     private func finishSpeaking() {
