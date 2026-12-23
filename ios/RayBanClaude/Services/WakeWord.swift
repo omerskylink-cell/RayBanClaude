@@ -22,7 +22,33 @@ enum WakeWord {
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi"]
+    static var contextualStrings: [String] { customStrings + ["Hey Claude", "Oye Claude", "Claude", "Claudi"] }
+
+    /// Extra wake words from Settings (normalized word sequences + original spelling for the recognizer)
+    private(set) static var custom: [[String]] = []
+    private(set) static var customStrings: [String] = []
+
+    /// Set the user's own wake words from a comma/line separated list, e.g. "Hey Jarvis, Computer"
+    static func setCustom(_ text: String) {
+        let entries = text
+            .components(separatedBy: CharacterSet(charactersIn: ",;\n"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)) }
+            .filter { !$0.isEmpty }
+        var sequences: [[String]] = []
+        var strings: [String] = []
+        for entry in entries {
+            var words: [String] = []
+            entry.enumerateSubstrings(in: entry.startIndex..<entry.endIndex, options: .byWords) { substring, _, _, _ in
+                if let substring { words.append(normalize(substring)) }
+            }
+            if !words.isEmpty, !sequences.contains(words) {
+                sequences.append(words)
+                strings.append(entry)
+            }
+        }
+        custom = sequences
+        customStrings = strings
+    }
 
     /// Display text in the app
     static let displayName = "“Hey Claude”, “Oye Claude” or “Claudi”"
@@ -38,7 +64,7 @@ enum WakeWord {
             if let substring { words.append((normalize(substring), range)) }
         }
         for start in words.indices {
-            for phrase in phrases where start + phrase.count <= words.count {
+            for phrase in custom + phrases where start + phrase.count <= words.count {
                 let candidate = words[start..<(start + phrase.count)].map(\.word)
                 if candidate == phrase {
                     return Match(commandStart: words[start + phrase.count - 1].range.upperBound)
