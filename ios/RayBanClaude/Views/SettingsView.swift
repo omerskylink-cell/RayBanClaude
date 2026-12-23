@@ -369,6 +369,7 @@ struct SettingsView: View {
                 }
             }
             Toggle("Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
+            Toggle("Say \"stop\" to interrupt (experimental)", isOn: $viewModel.config.voiceInterrupt)
             Toggle("Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
             Toggle("Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
 

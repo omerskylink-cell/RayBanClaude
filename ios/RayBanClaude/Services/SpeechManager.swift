@@ -109,6 +109,8 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
 enum ListenMode: Equatable {
     case standby
     case command
+    /// While Claude is talking: only listens for "stop" / the wake word (barge-in)
+    case interrupt
 }
 
 @MainActor
@@ -132,6 +134,10 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Wake word active? Then it returns to standby after every command.
     var wakeWordEnabled = false
+    /// Experimental barge-in: listen for "stop" while speaking
+    var bargeInEnabled = false
+    /// "Stop" (or wake word) heard while speaking - speech was cut off
+    var onBargeIn: (() -> Void)?
 
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
@@ -220,7 +226,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// - Parameter noSpeechTimeout: If no word comes within this time, listening ends (e.g. after an answer).
     func startListening(mode: ListenMode = .command, noSpeechTimeout: TimeInterval? = nil) throws {
-        if isSpeaking { stopSpeaking() }
+        if isSpeaking && mode != .interrupt { stopSpeaking() }
         stopListening()
 
         guard let recognizer = speechRecognizer, recognizer.isAvailable else {
@@ -330,6 +336,7 @@ final class SpeechManager: NSObject, ObservableObject {
         switch mode {
         case .standby: enterStandby()
         case .command: handleRecognitionEnd()
+        case .interrupt: stopListening()
         case nil: break
         }
     }
@@ -359,6 +366,12 @@ final class SpeechManager: NSObject, ObservableObject {
             guard !transcribedText.isEmpty else { return }
             resetSilenceTimer()
             if isFinal { handlePause() }
+        case .interrupt:
+            guard Self.isStopCommand(text) else { return }
+            stopListening()
+            stopSpeaking()
+            Chime.shared.play()
+            onBargeIn?()
         case nil:
             break
         }
@@ -366,6 +379,10 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Recognition ended (error, silence, Apple's time limit)
     private func handleRecognitionEnd() {
+        if listenMode == .interrupt {
+            stopListening()
+            return
+        }
         if listenMode == .standby {
             scheduleStandbyRestart()
             return
@@ -424,6 +441,7 @@ final class SpeechManager: NSObject, ObservableObject {
     func speak(_ text: String) {
         stopSpeaking()
         isSpeaking = true
+        beginBargeInWatch()
         if let client = elevenLabsClient {
             Task {
                 do {
@@ -444,6 +462,7 @@ final class SpeechManager: NSObject, ObservableObject {
     func playAudioData(_ data: Data) {
         stopSpeaking()
         isSpeaking = true
+        beginBargeInWatch()
         AudioDataPlayer.shared.play(data: data) { [weak self] in self?.finishSpeaking() }
     }
 
@@ -451,6 +470,7 @@ final class SpeechManager: NSObject, ObservableObject {
     func playRemoteAudio(request: URLRequest, fallbackText: String) {
         stopSpeaking()
         isSpeaking = true
+        beginBargeInWatch()
         Task {
             do {
                 let (data, response) = try await URLSession.shared.data(for: request)
@@ -470,11 +490,31 @@ final class SpeechManager: NSObject, ObservableObject {
         AudioDataPlayer.shared.stop()
         if appleSynthesizer.isSpeaking { appleSynthesizer.stopSpeaking(at: .immediate) }
         isSpeaking = false
+        if listenMode == .interrupt { stopListening() }
+    }
+
+    /// Barge-in: while speaking, listen only for "stop" / the wake word (experimental, off by default)
+    private func beginBargeInWatch() {
+        guard bargeInEnabled else { return }
+        try? startListening(mode: .interrupt)
+    }
+
+    /// "Stop" words in English, Hindi/Urdu and German, or the wake word, among the last few words heard
+    static let stopWords: Set<String> = ["stop", "wait", "enough", "cancel", "ruko", "ruk", "rukho", "bas", "bass", "chup", "halt", "stopp"]
+
+    static func isStopCommand(_ text: String) -> Bool {
+        if WakeWord.match(in: text) != nil { return true }
+        var words: [String] = []
+        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byWords) { substring, _, _, _ in
+            if let substring { words.append(WakeWord.normalize(substring)) }
+        }
+        return words.suffix(3).contains { stopWords.contains() }
     }
 
     private func finishSpeaking() {
         guard isSpeaking else { return }
         isSpeaking = false
+        if listenMode == .interrupt { stopListening() }
         onSpeechFinished?()
     }
 

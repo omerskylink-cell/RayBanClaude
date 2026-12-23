@@ -145,6 +145,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.wakeWordEnabled = config.wakeWordEnabled
         WakeWord.setCustom(config.customWakeWords)
         speechManager.voiceIdentifier = config.voiceIdentifier
+        speechManager.bargeInEnabled = config.voiceInterrupt
         phoneActions.memory = config.memoryEnabled ? memory : nil
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
@@ -286,6 +287,10 @@ final class SessionViewModel: ObservableObject {
         }
         speechManager.onVoiceNote = { [weak self] note in
             self?.transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] \(note)"))
+        }
+        speechManager.onBargeIn = { [weak self] in
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            self?.interruptSpeaking()
         }
         speechManager.onWakeWord = { [weak self] in
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
