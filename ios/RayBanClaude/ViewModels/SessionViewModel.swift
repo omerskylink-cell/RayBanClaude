@@ -578,6 +578,18 @@ final class SessionViewModel: ObservableObject {
             .filter { !$0.isEmpty }
         guard !words.isEmpty, words.count <= 7 else { return false }
         let joined = words.joined(separator: " ")
+        // Your own phrases from Settings first ("hey" / "claude" are ignored, so "Claude live feed" = "live feed")
+        let spoken = Self.phraseKey(text)
+        func matches(_ list: String) -> Bool {
+            list.components(separatedBy: CharacterSet(charactersIn: ",;\n"))
+                .map(Self.phraseKey)
+                .contains { !$0.isEmpty && (spoken == $0 || spoken.hasPrefix($0 + " ") || spoken.hasSuffix(" " + $0)) }
+        }
+        if matches(config.watchOffPhrases) { return switchWatch(false) }
+        if matches(config.watchOnPhrases) { return switchWatch(true) }
+        if matches(config.lookOffPhrases) { return switchLook(false) }
+        if matches(config.lookOnPhrases) { return switchLook(true) }
+
         let off = words.contains { ["off", "stop", "end", "disable", "band"].contains($0) }
         if joined.contains("always look") {
             config.alwaysLook = !off
@@ -593,6 +605,29 @@ final class SessionViewModel: ObservableObject {
             return true
         }
         return false
+    }
+
+    /// Normalized words of a phrase without "hey"/"claude" (so it works with or without the wake word)
+    private static func phraseKey(_ text: String) -> String {
+        text.lowercased()
+            .folding(options: .diacriticInsensitive, locale: .current)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty && $0 != "hey" && $0 != "claude" }
+            .joined(separator: " ")
+    }
+
+    private func switchLook(_ on: Bool) -> Bool {
+        config.alwaysLook = on
+        speak(on ? "Yes Boss! Always look is on." : "Yes Boss! Always look is off.", audioPath: nil)
+        return true
+    }
+
+    private func switchWatch(_ on: Bool) -> Bool {
+        setWatchMode(on)
+        let worked = watchActive == on
+        speak(worked ? (on ? "Yes Boss! Watch mode on." : "Yes Boss! Watch mode off.")
+                     : "Yes Boss! Watch mode needs the PC connection.", audioPath: nil)
+        return true
     }
 
     /// Day-6 reminder for the weekly Sideloadly refresh

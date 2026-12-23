@@ -48,6 +48,11 @@ struct ClaudeConfig: Codable, Equatable {
     var alwaysLook: Bool = false
     /// Watch mode: seconds between automatic views from the glasses
     var watchInterval: Double = 10
+    /// Your own voice phrases (comma separated) to switch the modes, e.g. "watch live, live feed"
+    var lookOnPhrases: String = ""
+    var lookOffPhrases: String = ""
+    var watchOnPhrases: String = ""
+    var watchOffPhrases: String = ""
     /// No PC: model for the direct Claude API
     var directModel: String = DirectClaudeClient.defaultModel
     /// PC unreachable → automatically ask directly (only with an API key)
@@ -88,7 +93,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
-        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled, customWakeWords, voiceIdentifier, voiceInterrupt, alwaysLook, watchInterval
+        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled, customWakeWords, voiceIdentifier, voiceInterrupt, alwaysLook, watchInterval, lookOnPhrases, lookOffPhrases, watchOnPhrases, watchOffPhrases
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures
     }
@@ -180,6 +185,10 @@ extension ClaudeConfig {
         voiceInterrupt = try c.decodeIfPresent(Bool.self, forKey: .voiceInterrupt) ?? defaults.voiceInterrupt
         alwaysLook = try c.decodeIfPresent(Bool.self, forKey: .alwaysLook) ?? defaults.alwaysLook
         watchInterval = try c.decodeIfPresent(Double.self, forKey: .watchInterval) ?? defaults.watchInterval
+        lookOnPhrases = try c.decodeIfPresent(String.self, forKey: .lookOnPhrases) ?? defaults.lookOnPhrases
+        lookOffPhrases = try c.decodeIfPresent(String.self, forKey: .lookOffPhrases) ?? defaults.lookOffPhrases
+        watchOnPhrases = try c.decodeIfPresent(String.self, forKey: .watchOnPhrases) ?? defaults.watchOnPhrases
+        watchOffPhrases = try c.decodeIfPresent(String.self, forKey: .watchOffPhrases) ?? defaults.watchOffPhrases
         directModel = try c.decodeIfPresent(String.self, forKey: .directModel) ?? defaults.directModel
         directFallback = try c.decodeIfPresent(Bool.self, forKey: .directFallback) ?? defaults.directFallback
         webSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .webSearchEnabled) ?? defaults.webSearchEnabled
