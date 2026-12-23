@@ -147,6 +147,10 @@ final class SessionViewModel: ObservableObject {
         speechManager.voiceIdentifier = config.voiceIdentifier
         speechManager.bargeInEnabled = config.voiceInterrupt
         speechManager.preferOnDevice = config.onDeviceSpeech
+        if AudioSessionManager.shared.useiPhoneMic != config.useiPhoneMic {
+            AudioSessionManager.shared.useiPhoneMic = config.useiPhoneMic
+            AudioSessionManager.shared.routeToBluetoothMicIfAvailable()
+        }
         phoneActions.memory = config.memoryEnabled ? memory : nil
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)

@@ -12,6 +12,9 @@ final class AudioSessionManager {
 
     private let options: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
 
+    /// Listen with the iPhone's own microphone; the voice can still play through the glasses (A2DP)
+    var useiPhoneMic = false
+
     private init() {
         setupNotifications()
     }
@@ -35,6 +38,14 @@ final class AudioSessionManager {
         let session = AVAudioSession.sharedInstance()
         guard let inputs = session.availableInputs else { return }
         let current = session.currentRoute.inputs.first
+
+        // 0. Chosen in Settings: always the iPhone microphone
+        if useiPhoneMic {
+            if let builtIn = inputs.first(where: { $0.portType == .builtInMic }), current?.uid != builtIn.uid {
+                setPreferred(builtIn, in: session)
+            }
+            return
+        }
 
         // 1. The glasses always take priority – also over car, AirPods & co.
         if let glasses = inputs.first(where: Self.isMetaGlasses) {
