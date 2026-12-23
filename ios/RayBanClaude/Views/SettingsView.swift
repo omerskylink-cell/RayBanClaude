@@ -372,22 +372,22 @@ struct SettingsView: View {
             Toggle("Say \"stop\" to interrupt (experimental)", isOn: $viewModel.config.voiceInterrupt)
             Toggle("Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
             Toggle("Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
-            Toggle("Always look (photo with every question)", isOn: $viewModel.config.alwaysLook)
-            Toggle("Watch mode - live view (uses Claude limits)", isOn: Binding(
+            Toggle("Vision mode (look with every question)", isOn: $viewModel.config.alwaysLook)
+            Toggle("Eyes on - live view (uses Claude limits)", isOn: Binding(
                 get: { viewModel.watchActive },
                 set: { viewModel.setWatchMode($0) }))
-            Picker("Watch every", selection: $viewModel.config.watchInterval) {
+            Picker("Eyes on: look every", selection: $viewModel.config.watchInterval) {
                 ForEach([5.0, 10.0, 20.0, 30.0], id: \.self) { Text("\(Int($0)) s").tag($0) }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Your own voice phrases (comma separated)").font(.caption)
-                TextField("Always look ON, e.g. look always", text: $viewModel.config.lookOnPhrases)
+                TextField("Vision mode ON (built in: vision mode on)", text: $viewModel.config.lookOnPhrases)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("Always look OFF, e.g. stop looking", text: $viewModel.config.lookOffPhrases)
+                TextField("Vision mode OFF (built in: vision mode off)", text: $viewModel.config.lookOffPhrases)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("Watch mode ON, e.g. watch live, live feed", text: $viewModel.config.watchOnPhrases)
+                TextField("Eyes on (built in: eyes on), e.g. live feed", text: $viewModel.config.watchOnPhrases)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("Watch mode OFF, e.g. stop live feed", text: $viewModel.config.watchOffPhrases)
+                TextField("Eyes off (built in: eyes off), e.g. stop live feed", text: $viewModel.config.watchOffPhrases)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
 

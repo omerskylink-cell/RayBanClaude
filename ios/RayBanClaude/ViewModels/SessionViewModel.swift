@@ -539,7 +539,7 @@ final class SessionViewModel: ObservableObject {
         guard on != watchActive else { return }
         if on {
             guard route == .pc, config.connectionMode == .channel else {
-                notice = "Watch mode needs the PC connection"
+                notice = "Eyes on needs the PC connection"
                 return
             }
             watchActive = true
@@ -591,17 +591,17 @@ final class SessionViewModel: ObservableObject {
         if matches(config.lookOnPhrases) { return switchLook(true) }
 
         let off = words.contains { ["off", "stop", "end", "disable", "band"].contains($0) }
-        if joined.contains("always look") {
+        if joined.contains("always look") || joined.contains("vision mode") {
             config.alwaysLook = !off
-            speak(off ? "Yes Boss! Always look is off." : "Yes Boss! Always look is on. I will look with every question.", audioPath: nil)
+            speak(off ? "Yes Boss! Vision mode off." : "Yes Boss! Vision mode on. I will look with every question.", audioPath: nil)
             return true
         }
-        if joined.contains("watch mode") || joined.contains("live mode") || joined.contains("start watching") || joined.contains("stop watching") {
+        if joined.contains("eyes on") || joined.contains("eyes off") || joined.contains("watch mode") || joined.contains("live mode") || joined.contains("start watching") || joined.contains("stop watching") {
             let wantOn = !off
             setWatchMode(wantOn)
             let worked = watchActive == wantOn
-            speak(worked ? (wantOn ? "Yes Boss! Watch mode on." : "Yes Boss! Watch mode off.")
-                         : "Yes Boss! Watch mode needs the PC connection.", audioPath: nil)
+            speak(worked ? (wantOn ? "Yes Boss! Eyes on." : "Yes Boss! Eyes off.")
+                         : "Yes Boss! Eyes on needs the PC connection.", audioPath: nil)
             return true
         }
         return false
@@ -618,15 +618,15 @@ final class SessionViewModel: ObservableObject {
 
     private func switchLook(_ on: Bool) -> Bool {
         config.alwaysLook = on
-        speak(on ? "Yes Boss! Always look is on." : "Yes Boss! Always look is off.", audioPath: nil)
+        speak(on ? "Yes Boss! Vision mode on." : "Yes Boss! Vision mode off.", audioPath: nil)
         return true
     }
 
     private func switchWatch(_ on: Bool) -> Bool {
         setWatchMode(on)
         let worked = watchActive == on
-        speak(worked ? (on ? "Yes Boss! Watch mode on." : "Yes Boss! Watch mode off.")
-                     : "Yes Boss! Watch mode needs the PC connection.", audioPath: nil)
+        speak(worked ? (on ? "Yes Boss! Eyes on." : "Yes Boss! Eyes off.")
+                     : "Yes Boss! Eyes on needs the PC connection.", audioPath: nil)
         return true
     }
 
