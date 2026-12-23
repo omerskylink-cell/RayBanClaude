@@ -931,6 +931,7 @@ struct ActionConfirmationCard: View {
         switch confirmation.kind {
         case .call: return "phone.fill"
         case .message: return "message.fill"
+        case .whatsapp: return "bubble.left.and.bubble.right.fill"
         case .navigate: return "map.fill"
         }
     }
@@ -942,6 +943,9 @@ struct ActionConfirmationCard: View {
                 .textCase(.uppercase)
                 .foregroundStyle(Color.hudOK)
                 .hudGlow(.hudOK, radius: 4)
+            if case .whatsapp(let text) = confirmation.kind {
+                Text(text).font(.caption).foregroundStyle(Color.hudInk).lineLimit(3)
+            }
             if case .message(let text) = confirmation.kind {
                 Text("“\(text)”").font(.caption).foregroundStyle(Color.hudInk).lineLimit(3)
             }

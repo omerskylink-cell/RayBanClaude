@@ -11,7 +11,7 @@ import { CLOCK_TIME, ISO_DATE, PHONE } from './patterns.ts'
 import { cleanText } from './validate.ts'
 
 export const PHONE_ACTIONS = [
-  'timer', 'alarm', 'cancel_timer', 'call', 'message', 'navigate', 'reminder', 'save_photo', 'location',
+  'timer', 'alarm', 'cancel_timer', 'call', 'message', 'navigate', 'reminder', 'save_photo', 'location', 'list_reminders',
 ] as const
 export type PhoneActionName = (typeof PHONE_ACTIONS)[number]
 
@@ -33,6 +33,10 @@ export interface PhoneActionPayload {
   readonly number?: string
   readonly text?: string
   readonly destination?: string
+  /** message: "whatsapp" to send via WhatsApp instead of SMS/iMessage */
+  readonly app?: 'whatsapp'
+  /** reminder/list_reminders: name of the Reminders list, e.g. "Shopping" */
+  readonly list?: string
 }
 
 /** Error with a message Claude can understand directly and relay to the user. */
@@ -76,7 +80,8 @@ const BUILDERS: Readonly<Record<PhoneActionName, (args: Args) => PhoneActionPayl
   message: args => {
     const text = optionalText(args.text, MAX_MESSAGE_CHARS)
     if (!text) throw new PhoneActionError('text is required')
-    return { action: 'message', ...requireContactOrNumber(args), text }
+    const app = args.app === 'whatsapp' ? 'whatsapp' as const : undefined
+    return { action: 'message', ...requireContactOrNumber(args), text, app }
   },
   navigate: args => {
     const destination = optionalText(args.destination, MAX_DESTINATION_CHARS)
@@ -90,8 +95,9 @@ const BUILDERS: Readonly<Record<PhoneActionName, (args: Args) => PhoneActionPayl
     const date = typeof args.date === 'string' ? args.date.trim() : ''
     if (time && !CLOCK_TIME.test(time)) throw new PhoneActionError('time must be given in the format HH:MM (24 h)')
     if (date && !ISO_DATE.test(date)) throw new PhoneActionError('date must be given in the format YYYY-MM-DD')
-    return { action: 'reminder', text, time: time || undefined, date: date || undefined }
+    return { action: 'reminder', text, time: time || undefined, date: date || undefined, list: optionalText(args.list, MAX_LABEL_CHARS) }
   },
+  list_reminders: args => ({ action: 'list_reminders', list: optionalText(args.list, MAX_LABEL_CHARS) }),
   save_photo: () => ({ action: 'save_photo' }),
   location: args => ({ action: 'location', label: optionalText(args.label, MAX_LABEL_CHARS) }),
 }
@@ -117,6 +123,9 @@ export const PHONE_ACTION_TOOL = {
     'For call/message pass the contact name exactly as the user said it (e.g. "Mama") – the phone looks',
     'it up locally, contacts never leave the phone. Calls, messages and navigation are always confirmed',
     'by the user on the phone. The result tells you whether it worked.',
+    'message with app "whatsapp" sends via WhatsApp ("WhatsApp Ali ..."); otherwise SMS/iMessage.',
+    'reminder with list puts it on that Reminders list ("add milk to my shopping list" -> list "Shopping", no date/time);',
+    'list_reminders reads the open items of a list (or all lists) so you can answer "what is on my list?".',
   ].join(' '),
   inputSchema: {
     type: 'object',
@@ -130,6 +139,8 @@ export const PHONE_ACTION_TOOL = {
       number: { type: 'string', description: 'call/message: phone number, only if the user said one' },
       text: { type: 'string', description: 'message: the message text; reminder: what to remind of' },
       destination: { type: 'string', description: 'navigate: address or place' },
+      app: { type: 'string', enum: ['whatsapp'], description: 'message: "whatsapp" to send via WhatsApp' },
+      list: { type: 'string', description: 'reminder/list_reminders: Reminders list name, e.g. "Shopping"' },
     },
     required: ['action'],
   },

@@ -13,7 +13,7 @@ import UserNotifications
 /// Action that Claude triggers on the iPhone via the `phone_action` tool
 struct PhoneAction: Identifiable {
     enum Kind: String {
-        case timer, alarm, cancel_timer, call, message, navigate, reminder, save_photo, location
+        case timer, alarm, cancel_timer, call, message, navigate, reminder, save_photo, location, list_reminders
     }
 
     let id: String
@@ -27,6 +27,10 @@ struct PhoneAction: Identifiable {
     var number: String?
     var text: String?
     var destination: String?
+    /// message: "whatsapp" = send via WhatsApp
+    var app: String? = nil
+    /// reminder / list_reminders: Reminders list name
+    var list: String? = nil
 }
 
 struct RunningTimer: Identifiable, Equatable {
@@ -47,6 +51,7 @@ struct ActionConfirmation: Identifiable, Equatable {
     enum Kind: Equatable {
         case call
         case message(text: String)
+        case whatsapp(text: String)
         case navigate
     }
 
@@ -119,6 +124,9 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             return await prepareContactAction(action, kind: .call, verb: "Call")
         case .message:
             guard let text = action.text, !text.isEmpty else { return ActionResult(ok: false, message: "Message text missing") }
+            if action.app == "whatsapp" {
+                return await prepareContactAction(action, kind: .whatsapp(text: text), verb: "WhatsApp")
+            }
             return await prepareContactAction(action, kind: .message(text: text), verb: "Message")
         case .navigate:
             guard let destination = action.destination, !destination.isEmpty else {
@@ -131,7 +139,9 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             guard let text = action.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
                 return ActionResult(ok: false, message: "What should I remind you of?")
             }
-            return await addReminder(title: text, date: action.date, time: action.time)
+            return await addReminder(title: text, date: action.date, time: action.time, listName: action.list)
+        case .list_reminders:
+            return await listReminders(listName: action.list)
         case .save_photo:
             return await savePhoto()
         case .location:
@@ -141,12 +151,70 @@ final class PhoneActionHandler: NSObject, ObservableObject {
 
     // MARK: Reminders (Reminders app)
 
-    private func addReminder(title: String, date: String?, time: String?) async -> ActionResult {
+    /// Reminders list by name (case-insensitive); creates it if `create` and it doesn't exist yet
+    private func reminderList(named name: String, create: Bool) -> EKCalendar? {
+        let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let found = eventStore.calendars(for: .reminder).first(where: { $0.title.caseInsensitiveCompare(wanted) == .orderedSame }) {
+            return found
+        }
+        guard create, let source = eventStore.defaultCalendarForNewReminders()?.source else { return nil }
+        let calendar = EKCalendar(for: .reminder, eventStore: eventStore)
+        calendar.title = String(wanted.prefix(60))
+        calendar.source = source
+        do { try eventStore.saveCalendar(calendar, commit: true) } catch { return nil }
+        return calendar
+    }
+
+    /// Open items of one list (or all lists) - "What's on my shopping list?"
+    private func listReminders(listName: String?) async -> ActionResult {
+        let granted = (try? await eventStore.requestFullAccessToReminders()) ?? false
+        guard granted else {
+            return ActionResult(ok: false, message: "No access to Reminders - allow it in iOS Settings for RayBan Claude")
+        }
+        var calendars: [EKCalendar]? = nil
+        if let listName, !listName.isEmpty {
+            guard let list = reminderList(named: listName, create: false) else {
+                return ActionResult(ok: true, message: "There is no list called \(listName) yet")
+            }
+            calendars = [list]
+        }
+        let predicate = eventStore.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: calendars)
+        let titles: [String] = await withCheckedContinuation { continuation in
+            eventStore.fetchReminders(matching: predicate) { reminders in
+                continuation.resume(returning: (reminders ?? []).prefix(30).compactMap { $0.title })
+            }
+        }
+        let name = listName ?? "your lists"
+        if titles.isEmpty { return ActionResult(ok: true, message: "Nothing open on \(name)") }
+        return ActionResult(ok: true, message: "Open items on \(name): " + titles.joined(separator: "; "))
+    }
+
+    /// Day-6 notification after a (re)install: free Apple ID apps stop opening after 7 days
+    func scheduleRefreshReminder() async {
+        guard let installed = (try? Bundle.main.bundleURL.resourceValues(forKeys: [.creationDateKey]))?.creationDate else { return }
+        guard let day6 = Calendar.current.date(byAdding: .day, value: 6, to: installed),
+              let fire = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: day6),
+              fire > Date() else { return }
+        let allowed = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        guard allowed else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "RayBan Claude needs a refresh"
+        content.body = "Plug your iPhone into the PC and click Start in Sideloadly - the app stops opening tomorrow."
+        content.sound = .default
+        let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+        let request = UNNotificationRequest(identifier: "raybanclaude.refresh",
+                                            content: content,
+                                            trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))
+        try? await center.add(request)
+    }
+
+    private func addReminder(title: String, date: String?, time: String?, listName: String? = nil) async -> ActionResult {
         let granted = (try? await eventStore.requestFullAccessToReminders()) ?? false
         guard granted else {
             return ActionResult(ok: false, message: "No access to Reminders – allow it in iOS Settings for RayBan Claude")
         }
-        guard let list = eventStore.defaultCalendarForNewReminders() else {
+        let named = listName.flatMap { $0.isEmpty ? nil : reminderList(named: $0, create: true) }
+        guard let list = named ?? eventStore.defaultCalendarForNewReminders() else {
             return ActionResult(ok: false, message: "No reminders list found")
         }
         let reminder = EKReminder(eventStore: eventStore)
@@ -382,6 +450,11 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             } else if let url = URL(string: "sms:\(option.value.filter { $0.isNumber || $0 == "+" })") {
                 UIApplication.shared.open(url)
             }
+        case .whatsapp(let text):
+            let digits = option.value.filter { $0.isNumber }
+            var comps = URLComponents(string: "https://wa.me/\(digits)")
+            comps?.queryItems = [URLQueryItem(name: "text", value: text)]
+            if let url = comps?.url { UIApplication.shared.open(url) }
         case .navigate:
             var comps = URLComponents(string: "https://maps.apple.com/")
             comps?.queryItems = [URLQueryItem(name: "daddr", value: option.value)]

@@ -1,8 +1,8 @@
-﻿<#
+<#
   Start RayBan Claude: Claude Code with the channel + dashboard in the browser.
   Normally just double-click start.cmd.
 
-  Claude picks up where you left off last time (claude --continue) –
+  Claude picks up where you left off last time (claude --continue) �
   so it still knows what you talked about through the glasses. -Neu starts fresh.
 #>
 param([switch]$Neu)
@@ -12,12 +12,12 @@ $env:Path = "$env:USERPROFILE\.bun\bin;$env:USERPROFILE\.local\bin;$env:Path"
 $Port = if ($env:RAYBANCLAUDE_PORT) { $env:RAYBANCLAUDE_PORT } else { 18790 }
 
 if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
-    Write-Host "Claude Code is missing – please run setup.ps1 first." -ForegroundColor Red
+    Write-Host "Claude Code is missing � please run setup.ps1 first." -ForegroundColor Red
     Read-Host "Press Enter to exit"
     exit 1
 }
 if (-not (Test-Path "channel\node_modules")) {
-    Write-Host "Dependencies are missing – please run setup.ps1 first." -ForegroundColor Red
+    Write-Host "Dependencies are missing � please run setup.ps1 first." -ForegroundColor Red
     Read-Host "Press Enter to exit"
     exit 1
 }
@@ -34,18 +34,26 @@ Start-Job -ArgumentList $Port -ScriptBlock {
     }
 } | Out-Null
 
-Write-Host "◉ RayBan Claude is starting … the dashboard will open in your browser shortly." -ForegroundColor DarkYellow
+Write-Host "? RayBan Claude is starting � the dashboard will open in your browser shortly." -ForegroundColor DarkYellow
 Write-Host "  Replies, photos, phone actions and memory are pre-approved; you approve other tools on your phone." -ForegroundColor Gray
 
 # Earlier glasses session in this folder? Then continue there (Claude Code stores it under ~/.claude/projects)
-$sessionDir = Join-Path $env:USERPROFILE (".claude\projects\" + ($PSScriptRoot -replace '[^A-Za-z0-9]', '-'))
+$cfgRoot = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE ".claude" }
+$sessionDir = Join-Path $cfgRoot ("projects\" + ($PSScriptRoot -replace '[^A-Za-z0-9]', '-'))
 $resume = @()
 if (-not $Neu -and (Test-Path (Join-Path $sessionDir '*.jsonl'))) {
     $resume = @('--continue')
-    Write-Host "  Resuming the last conversation (new conversation: Start menu → RayBan Claude → New conversation, or start.cmd -Neu)." -ForegroundColor Gray
+    Write-Host "  Resuming the last conversation (new conversation: Start menu ? RayBan Claude ? New conversation, or start.cmd -Neu)." -ForegroundColor Gray
 }
 
-# Only RayBan Claude's own tools are pre-approved – everything else still asks
+# Keep the PC awake while RayBan Claude runs (only for this window; normal sleep returns when it closes)
+try {
+    Add-Type -Namespace RayBan -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);' -ErrorAction Stop
+    [RayBan.Power]::SetThreadExecutionState([uint32]2147483649) | Out-Null   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+    Write-Host "  The PC stays awake while this window is open." -ForegroundColor Gray
+} catch { }
+
+# Only RayBan Claude's own tools are pre-approved � everything else still asks
 # (on request, right on the phone via permission relay). Calls, messages and navigation
 # are always confirmed by the user on the iPhone anyway.
 claude @resume --dangerously-load-development-channels server:raybanclaude `

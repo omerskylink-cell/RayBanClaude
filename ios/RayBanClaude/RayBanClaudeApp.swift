@@ -30,6 +30,7 @@ struct RayBanClaudeApp: App {
                 .tint(.hudCyan)
                 // Pairing QR code (raybanclaude://pair?…) and callbacks from the Meta AI app
                 .onOpenURL { url in viewModel.handleIncomingURL(url) }
+                .task { await viewModel.scheduleRefreshReminder() }
         }
     }
 }

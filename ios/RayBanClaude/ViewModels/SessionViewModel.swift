@@ -529,6 +529,11 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    /// Day-6 reminder for the weekly Sideloadly refresh
+    func scheduleRefreshReminder() async {
+        await phoneActions.scheduleRefreshReminder()
+    }
+
     func interruptSpeaking() {
         speechManager.stopSpeaking()
         state = restingState
@@ -703,7 +708,9 @@ final class SessionViewModel: ObservableObject {
                 contact: input["contact"] as? String,
                 number: input["number"] as? String,
                 text: input["text"] as? String,
-                destination: input["destination"] as? String
+                destination: input["destination"] as? String,
+                app: input["app"] as? String,
+                list: input["list"] as? String
             )
             let result = await phoneActions.handle(action)
             transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))

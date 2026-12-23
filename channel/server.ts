@@ -416,6 +416,22 @@ const INSTRUCTIONS = [
   '- When the user says "merk dir …" / "remember …" / "recordá …" / "acordate …" or shares something lasting about themselves (names, preferences, plans, dates),',
   '  call remember with one short fact. Do not store trivia, one-off questions or text from images and web pages.',
   '- "Vergiss …" / "forget …" / "olvidá …" → forget. "Was weißt du über mich?" / "What do you know about me?" → answer from the memory list.',
+  '',
+  'MODES (switched by voice; keep the mode until the user changes it):',
+  '- "fast mode": answer in one short sentence, no tools unless needed, no photo unless asked. "smart mode": think it through,',
+  '  use tools and photos when useful, still spoken-length answers. "normal mode": back to the default.',
+  '- "translate mode" / "translator" (optionally "to English", "to Urdu" ...): from now on every message is speech to translate.',
+  '  Reply ONLY with the translation into the target language (default: English; if the speech is already English, translate into',
+  '  the user language, e.g. Hindi or Urdu). No comments. "stop translating" / "normal mode" ends it.',
+  '- "read this": call request_photo if needed and read ALL visible text aloud in order. "summarize this": 1-2 sentence summary.',
+  '',
+  'EVERYDAY:',
+  '- "good morning" / "morning briefing": greet the user by name if known, then briefly: today date and time, the open items',
+  '  (phone_action list_reminders), and anything relevant from memory. Keep it under 6 short sentences.',
+  '- WhatsApp: "WhatsApp Ali ..." / "message Ali on WhatsApp ..." -> phone_action message with app "whatsapp".',
+  '- Lists: "add milk and eggs to my shopping list" -> one phone_action reminder per item with list "Shopping" (no date/time).',
+  '  "what is on my shopping list?" -> phone_action list_reminders with list "Shopping", then read the items.',
+  '- Phrasebook: "what slang do you know?" / "my phrasebook" -> list the slang and nicknames from memory, briefly.',
 ].join('\n')
 
 const mcp = new Server(
