@@ -32,6 +32,8 @@ struct ClaudeConfig: Codable, Equatable {
     var videoJPEGQuality: Double = 0.85
     var speechPauseThreshold: TimeInterval = 2.0
     var elevenLabsVoiceId: String = "XB0fDUnXU5powFXDhCwa" // Charlotte (multilingual)
+    /// Your own ElevenLabs voice (e.g. from Voice Design) – takes priority over the list
+    var customElevenLabsVoiceId: String = ""
     /// Language for speech recognition and voice, e.g. "de-DE"
     var speechLanguage: String = ClaudeConfig.defaultLanguage
     /// Automatically listen again after Claude's reply (hands-free with the glasses)
@@ -83,6 +85,15 @@ struct ClaudeConfig: Codable, Equatable {
     /// Direct mode usable? (API key present)
     var hasDirectKey: Bool { anthropicAPIKey.hasPrefix("sk-ant-") && anthropicAPIKey.count >= 20 }
 
+    /// ElevenLabs key stored in the app? Then the iPhone fetches the voice itself, no matter which PC answers.
+    var speaksWithElevenLabs: Bool { !trimmedElevenLabsKey.isEmpty }
+    var trimmedElevenLabsKey: String { elevenLabsAPIKey.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Own voice ID if entered, otherwise the voice from the list
+    var activeElevenLabsVoiceId: String {
+        let own = customElevenLabsVoiceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return own.isEmpty ? elevenLabsVoiceId : own
+    }
+
     static let defaultPort = 18790
     /// Choices for the follow-up time, in seconds
     static let followUpChoices: [TimeInterval] = [5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600]
@@ -121,7 +132,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
-        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, followUpSeconds, wakeWordEnabled, customWakeWords, voiceIdentifier, voiceInterrupt, alwaysLook, watchInterval, onDeviceSpeech, useiPhoneMic, lookOnPhrases, lookOffPhrases, watchOnPhrases, watchOffPhrases
+        case speechPauseThreshold, elevenLabsVoiceId, customElevenLabsVoiceId, speechLanguage, autoListen, followUpSeconds, wakeWordEnabled, customWakeWords, voiceIdentifier, voiceInterrupt, alwaysLook, watchInterval, onDeviceSpeech, useiPhoneMic, lookOnPhrases, lookOffPhrases, watchOnPhrases, watchOffPhrases
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures
     }
@@ -205,6 +216,7 @@ extension ClaudeConfig {
         videoJPEGQuality = try c.decodeIfPresent(Double.self, forKey: .videoJPEGQuality) ?? defaults.videoJPEGQuality
         speechPauseThreshold = Self.nearestPauseChoice(to: try c.decodeIfPresent(TimeInterval.self, forKey: .speechPauseThreshold) ?? defaults.speechPauseThreshold)
         elevenLabsVoiceId = try c.decodeIfPresent(String.self, forKey: .elevenLabsVoiceId) ?? defaults.elevenLabsVoiceId
+        customElevenLabsVoiceId = try c.decodeIfPresent(String.self, forKey: .customElevenLabsVoiceId) ?? defaults.customElevenLabsVoiceId
         speechLanguage = try c.decodeIfPresent(String.self, forKey: .speechLanguage) ?? defaults.speechLanguage
         autoListen = try c.decodeIfPresent(Bool.self, forKey: .autoListen) ?? defaults.autoListen
         followUpSeconds = try c.decodeIfPresent(TimeInterval.self, forKey: .followUpSeconds) ?? defaults.followUpSeconds

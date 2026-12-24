@@ -3,7 +3,7 @@
 
 const REFRESH_MS = 3000
 const COPY_FEEDBACK_MS = 1800
-const state = { token: '', port: 0, host: '', tailscale: '' }
+const state = { token: '', port: 0, host: '', tailscale: '', voice: '' }
 
 const $ = id => document.getElementById(id)
 
@@ -54,6 +54,16 @@ function renderRemote() {
   setStatus(hint, '🌍 On the go: via Tailscale (' + state.tailscale + ') – already included in the QR code. At home the app uses Wi-Fi, on the go it automatically uses Tailscale.', 'ok')
 }
 
+/** Shows the saved voice – only when it has changed, so an unsaved choice is not overwritten by the refresh. */
+function showSavedVoice(voice) {
+  if (!voice || voice === state.voice) return
+  state.voice = voice
+  const select = $('eleven-voice')
+  const listed = [...select.options].some(option => option.value === voice)
+  if (listed) select.value = voice
+  $('eleven-voice-id').value = listed ? '' : voice
+}
+
 function renderBadges(status) {
   const clients = status.clients || 0
   $('badge-clients').innerHTML = ''
@@ -65,7 +75,7 @@ function renderBadges(status) {
   const vdot = document.createElement('span')
   vdot.className = 'dot ok'
   $('badge-voice').append(vdot, document.createTextNode(status.tts ? 'Voice: ElevenLabs' : 'Voice: iPhone (free)'))
-  if (status.voice) $('eleven-voice').value = status.voice
+  showSavedVoice(status.voice)
 }
 
 function renderActivity(entries) {
@@ -157,7 +167,8 @@ async function init() {
   }
   $('btn-tts').addEventListener('click', () => {
     const key = $('eleven-key').value.trim()
-    saveTts(key ? { key, voice_id: $('eleven-voice').value } : { voice_id: $('eleven-voice').value })
+    const voice = $('eleven-voice-id').value.trim() || $('eleven-voice').value
+    saveTts(key ? { key, voice_id: voice } : { voice_id: voice })
   })
   $('btn-tts-off').addEventListener('click', () => saveTts({ key: '' }))
 

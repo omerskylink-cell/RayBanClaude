@@ -26,13 +26,14 @@ struct ElevenLabsVoice: Identifiable, Hashable {
     }
 }
 
-/// Direct ElevenLabs call from the iPhone (gateway mode only; in channel mode the PC generates the audio)
+/// Direct ElevenLabs call from the iPhone (when a key is stored in the app; otherwise the PC may send the audio)
 struct ElevenLabsTTSClient {
     let apiKey: String
 
     func synthesize(text: String, voiceId: String) async throws -> Data {
-        guard let url = URL(string: "https://api.elevenlabs.io/v1/text-to-speech/\(voiceId)/stream") else {
-            throw URLError(.badURL)
+        guard !voiceId.isEmpty, voiceId.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              let url = URL(string: "https://api.elevenlabs.io/v1/text-to-speech/\(voiceId)/stream") else {
+            throw ElevenLabsError.invalidVoiceID
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -46,12 +47,27 @@ struct ElevenLabsTTSClient {
             "voice_settings": ["stability": 0.5, "similarity_boost": 0.75],
         ])
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
             // Provider error text only goes to the log, not the UI
             print("[Speech] ElevenLabs error: \(String(data: data, encoding: .utf8) ?? "-")")
-            throw URLError(.badServerResponse)
+            throw ElevenLabsError.rejected(status)
         }
         return data
+    }
+}
+
+enum ElevenLabsError: LocalizedError {
+    case invalidVoiceID
+    case rejected(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidVoiceID: return "the voice ID may only contain letters and numbers"
+        case .rejected(401): return "error 401: check the key, its Text to Speech permission and your credits"
+        case .rejected(429): return "error 429: too many requests, try again shortly"
+        case .rejected(let status): return "error \(status): this voice is probably not available for your account"
+        }
     }
 }
 
@@ -543,6 +559,7 @@ final class SpeechManager: NSObject, ObservableObject {
                     guard isSpeaking else { return }
                     AudioDataPlayer.shared.play(data: audio) { [weak self] in self?.finishSpeaking() }
                 } catch {
+                    onVoiceNote?("ElevenLabs did not work (\(error.localizedDescription)) – using the iPhone voice")
                     guard isSpeaking else { return }
                     speakWithApple(text)
                 }

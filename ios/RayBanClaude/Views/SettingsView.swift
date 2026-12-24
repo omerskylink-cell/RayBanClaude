@@ -397,18 +397,29 @@ struct SettingsView: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
 
-            if viewModel.config.connectionMode != .channel {
-                LabeledContent("ElevenLabs key") {
-                    SecureField("optional", text: $viewModel.config.elevenLabsAPIKey)
+            LabeledContent("ElevenLabs key") {
+                SecureField("optional", text: $viewModel.config.elevenLabsAPIKey)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            if viewModel.config.speaksWithElevenLabs {
+                LabeledContent("Your own voice ID") {
+                    TextField("optional", text: $viewModel.config.customElevenLabsVoiceId)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
-                if !viewModel.config.elevenLabsAPIKey.isEmpty {
-                    Picker("Voice", selection: $viewModel.config.elevenLabsVoiceId) {
+                if viewModel.config.customElevenLabsVoiceId.isEmpty {
+                    Picker("ElevenLabs voice", selection: $viewModel.config.elevenLabsVoiceId) {
                         ForEach(ElevenLabsVoice.allVoices) { Text("\($0.name) – \($0.description)").tag($0.id) }
                     }
                 }
+            }
+            Button {
+                viewModel.testVoice()
+            } label: {
+                Label("Test voice", systemImage: "speaker.wave.2.fill")
             }
         } header: {
             HUDLabel("Language & Voice")
@@ -416,9 +427,9 @@ struct SettingsView: View {
             Text((viewModel.config.wakeWordEnabled
                   ? "With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Claude\" or \"Claudi\" and then your question. Recognition runs only on the iPhone. You can add your own wake words above, separated by commas (two or more unusual words work best). "
                   : "")
-                 + (viewModel.config.connectionMode == .channel
-                 ? "The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural."
-                 : "Without an ElevenLabs key the free iPhone voice is used."))
+                 + (!viewModel.config.speaksWithElevenLabs
+                 ? "The default is the free iPhone voice. With an ElevenLabs key the app uses an ElevenLabs voice instead. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural."
+                 : "Answers are sent to ElevenLabs to be spoken and use your ElevenLabs credits. If that fails, the free iPhone voice is used and the reason appears in the conversation."))
         }
     }
 

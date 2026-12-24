@@ -139,7 +139,7 @@ final class SessionViewModel: ObservableObject {
         bridge.updateConfig(config)
         speechManager.setLanguage(config.speechLanguage)
         speechManager.setPauseThreshold(config.speechPauseThreshold)
-        speechManager.configureElevenLabs(apiKey: config.elevenLabsAPIKey, voiceId: config.elevenLabsVoiceId)
+        speechManager.configureElevenLabs(apiKey: config.trimmedElevenLabsKey, voiceId: config.activeElevenLabsVoiceId)
         speechManager.wakeWordEnabled = config.wakeWordEnabled
         WakeWord.setCustom(config.customWakeWords)
         speechManager.voiceIdentifier = config.voiceIdentifier
@@ -862,10 +862,20 @@ final class SessionViewModel: ObservableObject {
     private func handleReply(_ reply: ClaudeBridge.Reply) {
         transcript.append(TranscriptMessage(id: reply.id, role: .assistant, text: reply.text, attachments: reply.attachments))
         finishProcessing()
+        // Own key in the app: the iPhone fetches the voice itself
+        if config.speaksWithElevenLabs {
+            speak(reply.text, audioPath: nil)
+            return
+        }
         if reply.audioPath == nil && reply.audioData == nil {
             transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] The PC sent no voice audio – using the iPhone voice"))
         }
         speak(reply.text, audioPath: reply.audioPath, audioData: reply.audioData)
+    }
+
+    /// Settings: listen to the chosen voice
+    func testVoice() {
+        speak("Yes Boss! Good morning. This is how I sound now.", audioPath: nil)
     }
 
     private static var buildNumber: String {
