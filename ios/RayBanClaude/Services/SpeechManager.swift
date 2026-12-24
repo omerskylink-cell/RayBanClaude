@@ -166,6 +166,18 @@ final class SpeechManager: NSObject, ObservableObject {
     private var viaWakeWord = false
     /// Every recognition session gets a number – callbacks from old sessions are ignored
     private var generation = 0
+    /// Number of the current listening phase. One phase can span several recognition sessions, its timers keep running.
+    private var listeningID = 0
+    /// The sentence so far, across several recognition sessions
+    private var utterance = UtteranceText()
+    private var lastTextChange = Date.distantPast
+    private var segmentStart = Date.distantPast
+    private var segmentRetries = 0
+    /// While a voice can still be heard, wait at most this much longer than the speech pause (background noise)
+    private let maxVoiceHold: TimeInterval = 4
+    /// Recognition sessions shorter than this count as failed attempts
+    private let minSegmentDuration: TimeInterval = 3
+    private let maxSegmentRetries = 8
     private var standbyRetries = 0
 
     /// Restart standby regularly: recognition via Apple's servers is limited to about a minute;
@@ -231,6 +243,29 @@ final class SpeechManager: NSObject, ObservableObject {
         if isSpeaking && mode != .interrupt { stopSpeaking() }
         stopListening()
 
+        pauseHandled = false
+        viaWakeWord = false
+        segmentRetries = 0
+        try beginRecognition()
+        listenMode = mode
+
+        if mode == .standby {
+            let phase = listeningID
+            let onDevice = recognitionRequest?.requiresOnDeviceRecognition ?? false
+            let interval = onDevice ? onDeviceStandbyRefreshInterval : standbyRefreshInterval
+            standbyRefreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.listeningID == phase, self.listenMode == .standby else { return }
+                    self.enterStandby()
+                }
+            }
+        } else if let noSpeechTimeout {
+            startNoSpeechTimer(noSpeechTimeout)
+        }
+    }
+
+    /// Starts one recognition session. Listening mode, timers and the text so far stay untouched.
+    private func beginRecognition() throws {
         guard let recognizer = speechRecognizer, recognizer.isAvailable else {
             throw SpeechError.recognizerUnavailable(languageCode)
         }
@@ -248,22 +283,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
         generation += 1
         let session = generation
-        pauseHandled = false
-        viaWakeWord = false
-        transcribedText = ""
-        listenMode = mode
-
-        if mode == .standby {
-            let interval = request.requiresOnDeviceRecognition ? onDeviceStandbyRefreshInterval : standbyRefreshInterval
-            standbyRefreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.generation == session, self.listenMode == .standby else { return }
-                    self.enterStandby()
-                }
-            }
-        } else if let noSpeechTimeout {
-            startNoSpeechTimer(noSpeechTimeout, session: session)
-        }
+        segmentStart = Date()
 
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
@@ -272,26 +292,74 @@ final class SpeechManager: NSObject, ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.generation == session, self.listenMode != nil else { return }
                 if let text { self.handleTranscript(text, isFinal: isFinal) }
-                if failed && !self.pauseHandled { self.handleRecognitionEnd() }
+                // The transcript may already have started a new session
+                guard failed, self.generation == session, self.listenMode != nil, !self.pauseHandled else { return }
+                self.handleRecognitionEnd()
             }
         }
     }
 
     func stopListening() {
-        generation += 1 // discard in-flight callbacks
+        listeningID += 1 // timers of the old listening phase no longer count
         silenceTimer?.invalidate()
         silenceTimer = nil
         noSpeechTimer?.invalidate()
         noSpeechTimer = nil
         standbyRefreshTimer?.invalidate()
         standbyRefreshTimer = nil
+        endRecognition()
+        listenMode = nil
+        utterance = UtteranceText()
+        transcribedText = ""
+    }
+
+    private func endRecognition() {
+        generation += 1 // discard in-flight callbacks
         sink.set(nil) // recording continues but no longer goes to any recognition
         recognitionRequest?.endAudio()
         recognitionRequest = nil
         recognitionTask?.cancel()
         recognitionTask = nil
-        listenMode = nil
-        transcribedText = ""
+    }
+
+    /// Recognition ended while the user may still be talking: keep the words and listen on.
+    /// Only the speech pause decides when the sentence is finished.
+    private func continueCommand() {
+        guard listenMode == .command, !pauseHandled else { return }
+        endRecognition()
+        utterance.commit()
+        viaWakeWord = false
+        segmentRetries = Date().timeIntervalSince(segmentStart) >= minSegmentDuration ? 0 : segmentRetries + 1
+        guard segmentRetries <= maxSegmentRetries else {
+            // Recognition does not get going again: send what was heard, otherwise stop
+            if transcribedText.isEmpty {
+                stopListening()
+                onListeningStopped?(nil)
+            } else {
+                handlePause()
+            }
+            return
+        }
+        guard segmentRetries > 1 else {
+            restartRecognition()
+            return
+        }
+        let phase = listeningID
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(0.25 * Double(segmentRetries), 1.5)) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.listeningID == phase, self.listenMode == .command else { return }
+                self.restartRecognition()
+            }
+        }
+    }
+
+    private func restartRecognition() {
+        do {
+            try beginRecognition()
+        } catch {
+            segmentStart = Date()
+            continueCommand()
+        }
     }
 
     // MARK: Recording (runs continuously while listening)
@@ -357,17 +425,25 @@ final class SpeechManager: NSObject, ObservableObject {
             onWakeWord?()
             transcribedText = command
             if command.isEmpty {
-                startNoSpeechTimer(wakeCommandTimeout, session: generation)
+                startNoSpeechTimer(wakeCommandTimeout)
             } else {
+                utterance.update(command)
+                lastTextChange = Date()
                 resetSilenceTimer()
             }
+            if isFinal { continueCommand() }
         case .command:
-            noSpeechTimer?.invalidate()
-            noSpeechTimer = nil
-            transcribedText = viaWakeWord ? (WakeWord.command(in: text) ?? text) : text
-            guard !transcribedText.isEmpty else { return }
-            resetSilenceTimer()
-            if isFinal { handlePause() }
+            utterance.update(viaWakeWord ? (WakeWord.command(in: text) ?? text) : text)
+            let heard = utterance.full
+            if !heard.isEmpty, heard != transcribedText || silenceTimer == nil {
+                noSpeechTimer?.invalidate()
+                noSpeechTimer = nil
+                transcribedText = heard
+                lastTextChange = Date()
+                resetSilenceTimer()
+            }
+            // "Final" only means that Apple's recognition has ended – not that the user has finished
+            if isFinal { continueCommand() }
         case .interrupt:
             guard Self.isStopCommand(text) else { return }
             stopListening()
@@ -389,9 +465,7 @@ final class SpeechManager: NSObject, ObservableObject {
             scheduleStandbyRestart()
             return
         }
-        let heard = transcribedText
-        stopListening()
-        onListeningStopped?(heard.isEmpty ? nil : heard)
+        continueCommand()
     }
 
     /// Restart standby with a growing pause if recognition fails repeatedly
@@ -405,29 +479,47 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
-    private func startNoSpeechTimer(_ timeout: TimeInterval, session: Int) {
+    private func startNoSpeechTimer(_ timeout: TimeInterval, mayExtend: Bool = true) {
         noSpeechTimer?.invalidate()
+        let phase = listeningID
         noSpeechTimer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.generation == session, self.transcribedText.isEmpty else { return }
+                guard let self, self.listeningID == phase, self.transcribedText.isEmpty else { return }
+                // Just started talking, but the first words are not recognized yet → wait once more
+                if mayExtend, self.sink.secondsSinceVoice < 1 {
+                    self.startNoSpeechTimer(3, mayExtend: false)
+                    return
+                }
                 self.stopListening()
                 self.onListeningStopped?(nil)
             }
         }
     }
 
-    private func resetSilenceTimer() {
+    private func resetSilenceTimer(after delay: TimeInterval? = nil) {
         silenceTimer?.invalidate()
-        let session = generation
-        silenceTimer = Timer.scheduledTimer(withTimeInterval: pauseThreshold, repeats: false) { [weak self] _ in
+        let phase = listeningID
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: delay ?? pauseThreshold, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.generation == session else { return }
-                self.handlePause()
+                guard let self, self.listeningID == phase else { return }
+                self.silenceElapsed()
             }
         }
     }
 
-    /// Pause or final result – passed on only ONCE per utterance (used to be doubled at times).
+    /// No new words for a while. Recognized words arrive late (especially via Bluetooth), so also check
+    /// whether a voice can still be heard – only then is the sentence really finished.
+    private func silenceElapsed() {
+        let quiet = sink.secondsSinceVoice
+        let waited = Date().timeIntervalSince(lastTextChange)
+        if quiet < pauseThreshold, waited < pauseThreshold + maxVoiceHold {
+            resetSilenceTimer(after: max(0.2, pauseThreshold - quiet))
+        } else {
+            handlePause()
+        }
+    }
+
+    /// Speech pause – passed on only ONCE per utterance (used to be doubled at times).
     private func handlePause() {
         guard !pauseHandled, listenMode == .command else { return }
         let text = transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -549,6 +641,20 @@ extension SpeechManager: AVSpeechSynthesizerDelegate {
 final class RecognitionSink: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    /// Background noise level in dB – adapts slowly
+    private var noiseFloor: Float = -50
+    private var lastVoice: TimeInterval = 0
+    /// A voice is this much louder than the background noise
+    private static let voiceMargin: Float = 10
+    private static let minVoiceLevel: Float = -50
+    private static let floorRisePerSecond: Float = 0.5
+
+    /// Seconds since a voice was last heard (very large if never)
+    var secondsSinceVoice: TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        return ProcessInfo.processInfo.systemUptime - lastVoice
+    }
 
     func set(_ request: SFSpeechAudioBufferRecognitionRequest?) {
         lock.lock()
@@ -559,8 +665,31 @@ final class RecognitionSink: @unchecked Sendable {
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         let current = request
+        if let level = Self.level(of: buffer) { track(level, seconds: Double(buffer.frameLength) / buffer.format.sampleRate) }
         lock.unlock()
         current?.append(buffer)
+    }
+
+    /// Only call while holding the lock
+    private func track(_ level: Float, seconds: Double) {
+        if level > max(noiseFloor + Self.voiceMargin, Self.minVoiceLevel) {
+            lastVoice = ProcessInfo.processInfo.systemUptime
+        }
+        if level < noiseFloor {
+            noiseFloor += (level - noiseFloor) * 0.3
+        } else {
+            noiseFloor = min(level, noiseFloor + Self.floorRisePerSecond * Float(seconds))
+        }
+        noiseFloor = max(noiseFloor, -80)
+    }
+
+    /// Loudness (RMS) in dB, 0 = full scale
+    private static func level(of buffer: AVAudioPCMBuffer) -> Float? {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
+        let count = Int(buffer.frameLength)
+        var sum: Float = 0
+        for i in 0..<count { sum += samples[i * buffer.stride] * samples[i * buffer.stride] }
+        return 10 * log10(max(sum / Float(count), 1e-10))
     }
 }
 

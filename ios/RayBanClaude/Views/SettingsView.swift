@@ -357,9 +357,8 @@ struct SettingsView: View {
                     Text(voiceLabel(voice)).tag(voice.identifier)
                 }
             }
-            VStack(alignment: .leading) {
-                LabeledContent("Send after speech pause", value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
-                Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...3.0, step: 0.25)
+            Picker("Send after a pause of", selection: $viewModel.config.speechPauseThreshold) {
+                ForEach(ClaudeConfig.pauseChoices, id: \.self) { Text(ClaudeConfig.pauseLabel($0)).tag($0) }
             }
             Toggle("Wake word \"Hey Claude\" / \"Claudi\"", isOn: $viewModel.config.wakeWordEnabled)
             if viewModel.config.wakeWordEnabled {
@@ -370,7 +369,12 @@ struct SettingsView: View {
                         .autocorrectionDisabled()
                 }
             }
-            Toggle("Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
+            Toggle("Keep listening after the answer", isOn: $viewModel.config.autoListen)
+            if viewModel.config.autoListen, viewModel.config.wakeWordEnabled {
+                Picker("Time for a follow-up question", selection: $viewModel.config.followUpSeconds) {
+                    ForEach(ClaudeConfig.followUpChoices, id: \.self) { Text(ClaudeConfig.followUpLabel($0)).tag($0) }
+                }
+            }
             Toggle("Say \"stop\" to interrupt (experimental)", isOn: $viewModel.config.voiceInterrupt)
             Toggle("Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
             Toggle("Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)

@@ -30,12 +30,14 @@ struct ClaudeConfig: Codable, Equatable {
     var connectionMode: ConnectionMode = .channel
     var videoFrameInterval: TimeInterval = 1.0
     var videoJPEGQuality: Double = 0.85
-    var speechPauseThreshold: TimeInterval = 1.5
+    var speechPauseThreshold: TimeInterval = 2.0
     var elevenLabsVoiceId: String = "XB0fDUnXU5powFXDhCwa" // Charlotte (multilingual)
     /// Language for speech recognition and voice, e.g. "de-DE"
     var speechLanguage: String = ClaudeConfig.defaultLanguage
     /// Automatically listen again after Claude's reply (hands-free with the glasses)
     var autoListen: Bool = true
+    /// How long to wait for a follow-up question after an answer (seconds)
+    var followUpSeconds: TimeInterval = 8
     /// Wake word "Hey Claude" / "Claudi" – the app waits hands-free for you
     var wakeWordEnabled: Bool = true
     /// Your own extra wake words, comma separated (e.g. "Hey Jarvis, Computer")
@@ -82,6 +84,28 @@ struct ClaudeConfig: Codable, Equatable {
     var hasDirectKey: Bool { anthropicAPIKey.hasPrefix("sk-ant-") && anthropicAPIKey.count >= 20 }
 
     static let defaultPort = 18790
+    /// Choices for the follow-up time, in seconds
+    static let followUpChoices: [TimeInterval] = [5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600]
+
+    /// Choices for the speech pause after which a question is sent, in seconds
+    static let pauseChoices: [TimeInterval] = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 15, 20, 30]
+
+    static func pauseLabel(_ seconds: TimeInterval) -> String {
+        if seconds == 1 { return "1 second" }
+        return seconds.rounded() == seconds ? "\(Int(seconds)) seconds" : String(format: "%.1f seconds", seconds)
+    }
+
+    /// Older versions had a slider – move its value to the nearest choice
+    static func nearestPauseChoice(to seconds: TimeInterval) -> TimeInterval {
+        pauseChoices.min { abs($0 - seconds) < abs($1 - seconds) } ?? seconds
+    }
+
+    static func followUpLabel(_ seconds: TimeInterval) -> String {
+        if seconds < 60 { return "\(Int(seconds)) seconds" }
+        let minutes = seconds / 60
+        if minutes == 1 { return "1 minute" }
+        return minutes.rounded() == minutes ? "\(Int(minutes)) minutes" : String(format: "%.1f minutes", minutes)
+    }
     static let supportedLanguages: [(code: String, name: String)] = [
         ("de-DE", "Deutsch"), ("de-AT", "Deutsch (Österreich)"), ("de-CH", "Deutsch (Schweiz)"),
         ("en-US", "English (US)"), ("en-GB", "English (UK)"), ("en-IN", "English (India)"), ("fr-FR", "French"),
@@ -97,7 +121,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
-        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled, customWakeWords, voiceIdentifier, voiceInterrupt, alwaysLook, watchInterval, onDeviceSpeech, useiPhoneMic, lookOnPhrases, lookOffPhrases, watchOnPhrases, watchOffPhrases
+        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, followUpSeconds, wakeWordEnabled, customWakeWords, voiceIdentifier, voiceInterrupt, alwaysLook, watchInterval, onDeviceSpeech, useiPhoneMic, lookOnPhrases, lookOffPhrases, watchOnPhrases, watchOffPhrases
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures
     }
@@ -179,10 +203,11 @@ extension ClaudeConfig {
         connectionMode = try c.decodeIfPresent(ConnectionMode.self, forKey: .connectionMode) ?? defaults.connectionMode
         videoFrameInterval = try c.decodeIfPresent(TimeInterval.self, forKey: .videoFrameInterval) ?? defaults.videoFrameInterval
         videoJPEGQuality = try c.decodeIfPresent(Double.self, forKey: .videoJPEGQuality) ?? defaults.videoJPEGQuality
-        speechPauseThreshold = try c.decodeIfPresent(TimeInterval.self, forKey: .speechPauseThreshold) ?? defaults.speechPauseThreshold
+        speechPauseThreshold = Self.nearestPauseChoice(to: try c.decodeIfPresent(TimeInterval.self, forKey: .speechPauseThreshold) ?? defaults.speechPauseThreshold)
         elevenLabsVoiceId = try c.decodeIfPresent(String.self, forKey: .elevenLabsVoiceId) ?? defaults.elevenLabsVoiceId
         speechLanguage = try c.decodeIfPresent(String.self, forKey: .speechLanguage) ?? defaults.speechLanguage
         autoListen = try c.decodeIfPresent(Bool.self, forKey: .autoListen) ?? defaults.autoListen
+        followUpSeconds = try c.decodeIfPresent(TimeInterval.self, forKey: .followUpSeconds) ?? defaults.followUpSeconds
         wakeWordEnabled = try c.decodeIfPresent(Bool.self, forKey: .wakeWordEnabled) ?? defaults.wakeWordEnabled
         customWakeWords = try c.decodeIfPresent(String.self, forKey: .customWakeWords) ?? defaults.customWakeWords
         voiceIdentifier = try c.decodeIfPresent(String.self, forKey: .voiceIdentifier) ?? defaults.voiceIdentifier

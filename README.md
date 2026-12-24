@@ -61,7 +61,7 @@ turns on **only when your question needs an image** – otherwise nothing is fil
 | "Claudi, what do you know about me?" / "Forget the espresso thing" | Answer from memory or entry deleted |
 | "Hey Claude, email the photo to my team" *(with PC)* | Claude uses your MCP tools in Claude Code |
 
-After an answer the app keeps listening for a few seconds – follow-up questions work without the wake word.
+After an answer the app keeps listening (5 seconds to 10 minutes, your choice in Settings) – follow-up questions work without the wake word.
 
 Or without words at all, like with Meta AI: **double-tap the touchpad** – Claude listens right away, **press the Capture
 button briefly** – Claude tells you what you see *(experimental and off by default, see [Like Meta AI](#-like-meta-ai--but-with-claude))*.
