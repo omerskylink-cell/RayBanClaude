@@ -52,6 +52,8 @@ struct ClaudeConfig: Codable, Equatable {
     var alwaysLook: Bool = false
     /// Watch mode: seconds between automatic views from the glasses
     var watchInterval: Double = 10
+    /// Live view: also show Claude changes without a question. Off = Claude only looks when asked (saves a lot of usage)
+    var liveProactive: Bool = false
     /// Private on-device speech recognition (off = Apple's online recognition, like dictation in Notes)
     var onDeviceSpeech: Bool = false
     /// Talk into the iPhone instead of the glasses' microphone (answers still play in the glasses)
@@ -132,7 +134,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
-        case speechPauseThreshold, elevenLabsVoiceId, customElevenLabsVoiceId, speechLanguage, autoListen, followUpSeconds, wakeWordEnabled, customWakeWords, voiceIdentifier, voiceInterrupt, alwaysLook, watchInterval, onDeviceSpeech, useiPhoneMic, lookOnPhrases, lookOffPhrases, watchOnPhrases, watchOffPhrases
+        case speechPauseThreshold, elevenLabsVoiceId, customElevenLabsVoiceId, speechLanguage, autoListen, followUpSeconds, wakeWordEnabled, customWakeWords, voiceIdentifier, voiceInterrupt, alwaysLook, watchInterval, liveProactive, onDeviceSpeech, useiPhoneMic, lookOnPhrases, lookOffPhrases, watchOnPhrases, watchOffPhrases
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures
     }
@@ -225,6 +227,7 @@ extension ClaudeConfig {
         voiceIdentifier = try c.decodeIfPresent(String.self, forKey: .voiceIdentifier) ?? defaults.voiceIdentifier
         voiceInterrupt = try c.decodeIfPresent(Bool.self, forKey: .voiceInterrupt) ?? defaults.voiceInterrupt
         alwaysLook = try c.decodeIfPresent(Bool.self, forKey: .alwaysLook) ?? defaults.alwaysLook
+        liveProactive = try c.decodeIfPresent(Bool.self, forKey: .liveProactive) ?? defaults.liveProactive
         watchInterval = try c.decodeIfPresent(Double.self, forKey: .watchInterval) ?? defaults.watchInterval
         onDeviceSpeech = try c.decodeIfPresent(Bool.self, forKey: .onDeviceSpeech) ?? defaults.onDeviceSpeech
         useiPhoneMic = try c.decodeIfPresent(Bool.self, forKey: .useiPhoneMic) ?? defaults.useiPhoneMic

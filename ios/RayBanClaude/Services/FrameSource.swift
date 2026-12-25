@@ -43,6 +43,10 @@ protocol FrameSource: AnyObject {
     func capturePhoto() async -> Data?
     /// Wake the camera early – e.g. as soon as “What is this …” is recognized
     func prepareCapture()
+    /// Live view: keep the camera running until it is switched off again
+    func setLive(_ on: Bool)
+    /// Live view: is the video running? Starts it (again) if needed
+    func ensureLive() async -> Bool
 }
 
 enum FrameSourceStatus: Equatable {

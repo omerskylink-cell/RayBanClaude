@@ -379,11 +379,12 @@ struct SettingsView: View {
             Toggle("Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
             Toggle("Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
             Toggle("Vision mode (look with every question)", isOn: $viewModel.config.alwaysLook)
-            Toggle("Eyes on - live view (uses Claude limits)", isOn: Binding(
+            Toggle("Eyes on – watch live (uses battery and Claude limits)", isOn: Binding(
                 get: { viewModel.watchActive },
                 set: { viewModel.setWatchMode($0) }))
-            Picker("Eyes on: look every", selection: $viewModel.config.watchInterval) {
-                ForEach([5.0, 10.0, 20.0, 30.0], id: \.self) { Text("\(Int($0)) s").tag($0) }
+            Toggle("Eyes on: let Claude speak up by itself (uses more)", isOn: $viewModel.config.liveProactive)
+            Picker("Eyes on: show Claude changes at most every", selection: $viewModel.config.watchInterval) {
+                ForEach([5.0, 10.0, 20.0, 30.0, 60.0], id: \.self) { Text("\(Int($0)) s").tag($0) }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Your own voice phrases (comma separated)").font(.caption)

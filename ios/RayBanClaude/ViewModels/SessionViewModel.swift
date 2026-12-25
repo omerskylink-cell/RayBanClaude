@@ -534,9 +534,17 @@ final class SessionViewModel: ObservableObject {
 
     // MARK: - Always look & Watch mode
 
-    /// Watch mode: sends a view from the glasses every few seconds (experimental, uses Claude limits)
+    /// Watch mode (live view): the iPhone watches the video all the time. Claude gets a look when the scene
+    /// changes and with every question (experimental, uses Claude limits)
     @Published private(set) var watchActive = false
     private var watchTask: Task<Void, Never>?
+    private let liveView = LiveView()
+    private let liveTick: UInt64 = 500_000_000
+    /// Even without a change, let Claude look again after this time
+    private let liveMaxGap: TimeInterval = 60
+    /// Switch off if the PC stays unreachable this long
+    private let liveOfflineLimit: TimeInterval = 60
+    private let liveMinBattery = 15
 
     func setWatchMode(_ on: Bool) {
         guard on != watchActive else { return }
@@ -546,32 +554,57 @@ final class SessionViewModel: ObservableObject {
                 return
             }
             watchActive = true
-            activeSource.prepareCapture()
+            liveView.reset()
+            activeSource.setLive(true)
             watchTask = Task { [weak self] in await self?.watchLoop() }
         } else {
             watchActive = false
             watchTask?.cancel()
             watchTask = nil
+            rayBanManager.setLive(false)
+            cameraManager.setLive(false)
+            liveView.reset()
         }
     }
 
     private func watchLoop() async {
+        var lastOnline = Date()
         while !Task.isCancelled, watchActive {
-            let seconds = max(3, config.watchInterval)
-            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: liveTick)
             guard !Task.isCancelled, watchActive else { return }
-            guard route == .pc, config.connectionMode == .channel else { setWatchMode(false); return }
-            // Never interrupt: skip while Claude is thinking or talking, or the user is speaking
+            guard route == .pc, config.connectionMode == .channel else {
+                if Date().timeIntervalSince(lastOnline) > liveOfflineLimit { setWatchMode(false); return }
+                continue // short drop-outs are normal
+            }
+            lastOnline = Date()
+            if activeFrameSource == .rayBan, let level = rayBanManager.batteryLevel, level <= liveMinBattery {
+                setWatchMode(false)
+                speak("Yes Boss! Eyes off, the glasses battery is low.", audioPath: nil)
+                return
+            }
+            activeSource.setLive(true) // also after switching between glasses and iPhone
+            guard await activeSource.ensureLive() else {
+                try? await Task.sleep(nanoseconds: liveRetryDelay)
+                continue
+            }
+            guard let frame = activeSource.consumeFrame(), liveView.add(frame) else { continue }
+            // Claude only looks when asked, unless the user wants it to speak up by itself
+            guard config.liveProactive else { continue }
+            // Never interrupt: only watch while Claude is thinking or talking, or the user is speaking
             guard !isProcessing, !speechManager.isSpeaking, speechManager.listenMode != .command else { continue }
-            guard let frame = await activeSource.capturePhoto() else { continue }
-            lastPhoto = (frame, Date())
+            let waited = Date().timeIntervalSince(liveView.lastSentAt)
+            guard waited >= max(3, config.watchInterval),
+                  (liveView.hasChanged && liveView.isSteady) || waited >= liveMaxGap,
+                  let picture = liveView.smallPicture() else { continue }
+            lastPhoto = (picture, Date())
             try? await bridge.send(.init(id: "watch-\(UUID().uuidString.prefix(8))",
                                          text: Self.watchPrompt,
-                                         source: activeFrameSource, mode: modeManager.activeMode, image: frame))
+                                         source: activeFrameSource, mode: modeManager.activeMode, image: picture))
         }
     }
 
     private static let watchPrompt = "[Watch mode] Automatic view from the glasses (no question). Reply ONLY if something important, dangerous, changed or clearly useful for what the user is doing, in one short sentence. Otherwise do not call reply at all."
+    private let liveRetryDelay: UInt64 = 5_000_000_000
 
     /// Voice commands handled right on the phone (no Claude call): always look on/off, watch mode on/off
     private func handleLocalCommand(_ text: String) -> Bool {
@@ -713,20 +746,25 @@ final class SessionViewModel: ObservableObject {
         errorMessage = nil
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Claude"
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
-        let image = (config.alwaysLook || VisionIntent.needsImage(text)) ? await photoForQuestion() : nil
+        // Live view on: Claude sees what is happening right now with every question, without a new photo
+        let live = watchActive ? liveView.snapshot() : nil
+        if let live { lastPhoto = (live, Date()) }
+        var image = live
+        if image == nil, config.alwaysLook || VisionIntent.needsImage(text) { image = await photoForQuestion() }
+        let question = live == nil ? text : text + "\n" + LiveView.hint
 
         if currentRoute == .direct {
-            await sendDirect(text: text, image: image)
+            await sendDirect(text: question, image: image)
         } else if viaChannel {
             do {
                 armWatchdog(replyTimeout: false)
-                try await bridge.send(.init(id: id, text: text, source: activeFrameSource, mode: modeManager.activeMode, image: image))
+                try await bridge.send(.init(id: id, text: question, source: activeFrameSource, mode: modeManager.activeMode, image: image))
             } catch {
                 errorMessage = error.localizedDescription
                 finishProcessing()
             }
         } else {
-            await sendViaGateway(text: text, image: image)
+            await sendViaGateway(text: question, image: image)
         }
     }
 

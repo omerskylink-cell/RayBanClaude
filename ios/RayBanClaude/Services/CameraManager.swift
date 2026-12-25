@@ -92,6 +92,10 @@ final class CameraManager: NSObject, ObservableObject, FrameSource {
     /// The iPhone camera runs as a viewfinder anyway while the app is open
     func prepareCapture() {}
 
+    func setLive(_ on: Bool) {}
+
+    func ensureLive() async -> Bool { isRunning }
+
     // MARK: - Setup
 
     private func configureSession() throws {

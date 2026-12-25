@@ -88,6 +88,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// Released before the app is suspended – don't reopen a session on its own
     private var isSuspended = false
     private var idleStopTask: Task<Void, Never>?
+    /// Live view on: the camera does not switch itself off
+    private var isLive = false
     /// Audio (HFP) has been set up once and had time to settle
     private var audioSettled = false
 
@@ -109,6 +111,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// For photos only: according to Meta, `hvc1` also delivers with the iPhone locked (background) – `raw` only in the foreground.
     /// Medium resolution spares Bluetooth and battery; the photos themselves still arrive at 1440×1080.
     private let streamConfig = StreamConfiguration(videoCodec: .hvc1, resolution: .medium, frameRate: 15)
+    /// Live view: Claude looks at the video itself, so text must stay readable
+    private let liveConfig = StreamConfiguration(videoCodec: .hvc1, resolution: .high, frameRate: 15)
     /// As in Meta's BirdSpotter example: touchpad and both buttons. The capture button alone
     /// reported “active” there but delivered nothing. “Back” belongs to the app – otherwise it ends the session.
     private let inputsConfig = InputsConfiguration(sources: [.captouch, .captureButton, .actionButton], consumeBack: true)
@@ -254,6 +258,24 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
     }
 
+    func setLive(_ on: Bool) {
+        guard on != isLive else { return }
+        isLive = on
+        gate.setLive(on)
+        if on {
+            idleStopTask?.cancel()
+            prepareCapture()
+        } else if isArmed {
+            scheduleIdleStop()
+        }
+    }
+
+    func ensureLive() async -> Bool {
+        guard isArmed, !isSuspended, !sessionPaused else { return false }
+        if isRunning { return true }
+        return await bringUpCamera()
+    }
+
     /// Trigger a photo directly on the glasses (sharper than a video frame). Starts the camera on
     /// demand and switches it off again after a short grace period.
     func capturePhoto() async -> Data? {
@@ -332,6 +354,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// After the grace period without another photo: release the camera (and the session too, without gestures)
     private func scheduleIdleStop() {
         idleStopTask?.cancel()
+        guard !isLive else { return }
         idleStopTask = Task { [weak self, cameraKeepAlive] in
             try? await Task.sleep(nanoseconds: cameraKeepAlive)
             guard !Task.isCancelled, let self, self.isArmed else { return }
@@ -512,7 +535,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         // 3. Camera + stream – a stopped camera is invalid, so add it anew for every photo
         let cam: Camera
         do {
-            guard let created = try session.addCamera(config: streamConfig) else {
+            guard let created = try session.addCamera(config: isLive ? liveConfig : streamConfig) else {
                 failCamera("Glasses camera not available")
                 return
             }
@@ -989,6 +1012,13 @@ final class FrameGate: @unchecked Sendable {
     private var frameInterval: TimeInterval = 1.0
     private var jpegQuality: CGFloat = 0.85
     private var lastCapture: Date = .distantPast
+    private var isLive = false
+    private static let liveInterval: TimeInterval = 0.5
+
+    func setLive(_ on: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        isLive = on
+    }
 
     func update(frameInterval: TimeInterval, jpegQuality: CGFloat) {
         lock.lock(); defer { lock.unlock() }
@@ -999,7 +1029,7 @@ final class FrameGate: @unchecked Sendable {
     func jpegIfDue(_ image: UIImage) -> Data? {
         lock.lock()
         let now = Date()
-        guard now.timeIntervalSince(lastCapture) >= frameInterval else {
+        guard now.timeIntervalSince(lastCapture) >= (isLive ? min(Self.liveInterval, frameInterval) : frameInterval) else {
             lock.unlock()
             return nil
         }
